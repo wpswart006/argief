@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/klauspost/compress/zstd"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -82,7 +83,12 @@ func (p kdfParams) key(passphrase string) []byte {
 type Keys struct {
 	obj   cipher.AEAD
 	chunk []byte
+	zw    *zstd.Encoder
+	zr    *zstd.Decoder
 }
+
+// maxPlaintext caps decompressed objects so a bad peer can't exhaust memory; far above any snapshot.
+var maxPlaintext uint64 = 1 << 30
 
 func New(master []byte) (*Keys, error) {
 	k, err := hkdf.Key(sha256.New, master, nil, "argief object encryption v1", chacha20poly1305.KeySize)
@@ -97,7 +103,15 @@ func New(master []byte) (*Keys, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Keys{aead, chunk}, nil
+	zw, err := zstd.NewWriter(nil)
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zstd.NewReader(nil, zstd.WithDecoderMaxMemory(maxPlaintext))
+	if err != nil {
+		return nil, err
+	}
+	return &Keys{aead, chunk, zw, zr}, nil
 }
 
 // ChunkID names content without letting storage confirm it holds a known file.
@@ -107,26 +121,41 @@ func (k *Keys) ChunkID(plaintext []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-const objectVersion = 1
+// Object versions: the first byte of every stored object.
+const (
+	rawObject  = 1
+	zstdObject = 2 // plaintext was zstd-compressed before sealing
+)
 
-// Seal encrypts plaintext for storage under key; the key is authenticated so objects can't be swapped.
+// Seal compresses and encrypts plaintext for storage under key; the key is authenticated so objects can't be swapped.
+// Data that doesn't shrink, like media, is stored raw.
 func (k *Keys) Seal(key string, plaintext []byte) []byte {
-	return append([]byte{objectVersion}, seal(k.obj, plaintext, objectAD(key))...)
+	v, pt := byte(rawObject), plaintext
+	if z := k.zw.EncodeAll(plaintext, nil); len(z) < len(plaintext) {
+		v, pt = zstdObject, z
+	}
+	return append([]byte{v}, seal(k.obj, pt, objectAD(v, key))...)
 }
 
 // Open decrypts a blob read from storage under key.
 func (k *Keys) Open(key string, blob []byte) ([]byte, error) {
-	if len(blob) == 0 || blob[0] != objectVersion {
+	if len(blob) == 0 || blob[0] != rawObject && blob[0] != zstdObject {
 		return nil, fmt.Errorf("object %q: unknown format", key)
 	}
-	pt, err := open(k.obj, blob[1:], objectAD(key))
+	pt, err := open(k.obj, blob[1:], objectAD(blob[0], key))
 	if err != nil {
 		return nil, fmt.Errorf("object %q: %w", key, err)
+	}
+	if blob[0] == zstdObject {
+		if pt, err = k.zr.DecodeAll(pt, nil); err != nil {
+			return nil, fmt.Errorf("object %q: decompress: %w", key, err)
+		}
 	}
 	return pt, nil
 }
 
-func objectAD(key string) []byte { return append([]byte{objectVersion}, key...) }
+// objectAD authenticates the version byte too, so storage can't make us decompress raw data or vice versa.
+func objectAD(version byte, key string) []byte { return append([]byte{version}, key...) }
 
 func seal(aead cipher.AEAD, plaintext, ad []byte) []byte {
 	nonce := make([]byte, aead.NonceSize(), aead.NonceSize()+len(plaintext)+aead.Overhead())

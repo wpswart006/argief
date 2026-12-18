@@ -6,7 +6,7 @@ talks straight to storage you choose, and that storage only ever sees ciphertext
 
 - **Sync only:** one folder, kept the same on every machine. No web UI, sharing
   links or online editing.
-- **End-to-end encrypted:** file contents, names and folder structure are encrypted
+- **End-to-end encrypted:** file contents, names and folder structure are compressed and encrypted
   before they leave your machine (XChaCha20-Poly1305, Argon2id passphrase).
 - **No backend:** each machine appends to its own log in storage, so machines
   never lock or overwrite each other.

@@ -33,6 +33,7 @@ Several people write to the same vault at once, so the race above is the decidin
 | Concurrency on storage | Each device writes only under its own prefix; every object is write-once | No locks, no compare-and-swap, so it works on any dumb store, even eventually consistent ones. |
 | Merge model | Per-file version vectors (Syncthing model) | Detects true concurrent edits without a server clock. |
 | Local state | One JSON index per device, rewritten atomically each round | Enough for v1; move to SQLite (`modernc.org/sqlite`, pure Go) past ~100k files. |
+| Compression | zstd before encryption, in `vault.Seal`; object version 2. Raw (v1) when it doesn't shrink | Decided 2026-12-18, see `plans/2026-12-18-compression.md`. Old binaries can't read v2: upgrade all machines together. |
 
 ## Storage interface
 
@@ -75,7 +76,8 @@ chunks/<xx>/<chunk-id>          # encrypted file content
 - Subkeys via HKDF: one for encryption, one for chunk IDs.
 - The labels mixed into key derivation (`"argief vault v1"`, `"argief object encryption v1"`,
   `"argief chunk id v1"`) are part of the format: never change them, even if the tool is renamed.
-- Every object: XChaCha20-Poly1305, random nonce, **object key as associated data**
+- Every object: zstd-compressed if that shrinks it (version byte 2, else 1), then
+  XChaCha20-Poly1305, random nonce, **version byte + object key as associated data**
   (storage can't swap or rename objects undetected).
 - Chunk ID = HMAC-SHA256(chunk-id key, plaintext). Gives dedupe without letting the
   storage provider confirm known files.

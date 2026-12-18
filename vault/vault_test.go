@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -74,5 +75,46 @@ func TestSealOpen(t *testing.T) {
 		if _, err := open(); err == nil {
 			t.Errorf("%s: Open succeeded", name)
 		}
+	}
+}
+
+func TestSealCompresses(t *testing.T) {
+	k, _ := New(bytes.Repeat([]byte{1}, 32))
+	const key = "logs/dev/0000000000000001"
+	text := bytes.Repeat([]byte(`{"path":"docs/report.txt","size":1234}`), 1000)
+	blob := k.Seal(key, text)
+	if blob[0] != zstdObject || len(blob) >= len(text)/10 {
+		t.Fatalf("text: version %d, %d bytes from %d", blob[0], len(blob), len(text))
+	}
+	if pt, err := k.Open(key, blob); err != nil || !bytes.Equal(pt, text) {
+		t.Fatalf("text: Open = %d bytes, %v", len(pt), err)
+	}
+
+	random := make([]byte, 64<<10)
+	rand.Read(random)
+	if b := k.Seal(key, random); b[0] != rawObject {
+		t.Fatalf("random data stored as version %d", b[0])
+	}
+
+	// Objects written before compression existed still open.
+	old := append([]byte{1}, seal(k.obj, []byte("hello"), append([]byte{1}, key...))...)
+	if pt, err := k.Open(key, old); err != nil || string(pt) != "hello" {
+		t.Fatalf("old object: Open = %q, %v", pt, err)
+	}
+
+	flipped := bytes.Clone(blob)
+	flipped[0] = rawObject
+	if _, err := k.Open(key, flipped); err == nil {
+		t.Fatal("version flipped to raw: Open succeeded")
+	}
+}
+
+func TestOpenCapsDecompressedSize(t *testing.T) {
+	defer func(n uint64) { maxPlaintext = n }(maxPlaintext)
+	maxPlaintext = 1 << 20
+	k, _ := New(bytes.Repeat([]byte{1}, 32))
+	blob := k.Seal("snapshots/dev/1", make([]byte, 2<<20))
+	if _, err := k.Open("snapshots/dev/1", blob); err == nil {
+		t.Fatal("Open returned more than maxPlaintext")
 	}
 }
