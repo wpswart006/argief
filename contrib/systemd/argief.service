@@ -1,0 +1,17 @@
+# systemd user service for Linux. Install, after `argief join`:
+#   cp argief.service ~/.config/systemd/user/
+#   systemctl --user enable --now argief
+#   loginctl enable-linger "$USER"   # optional: keep syncing while logged out
+# Logs: journalctl --user -u argief
+# S3 credentials go in ~/.aws/credentials.
+
+[Unit]
+Description=argief encrypted folder sync
+
+[Service]
+ExecStart=/usr/local/bin/argief run
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

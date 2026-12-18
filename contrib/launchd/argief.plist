@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd agent for macOS. Install, after `argief join`:
+    cp argief.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/argief.plist
+  Stop: launchctl bootout gui/$(id -u)/argief
+  Logs: /tmp/argief.log
+  S3 credentials go in ~/.aws/credentials.
+  If the synced folder is under Desktop, Documents or Downloads, grant
+  /usr/local/bin/argief Full Disk Access in System Settings > Privacy & Security.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>argief</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/argief</string>
+		<string>run</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/tmp/argief.log</string>
+</dict>
+</plist>

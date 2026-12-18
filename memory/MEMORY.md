@@ -1,0 +1,2 @@
+- [S3 test server](s3-test-server.md) — Garage in Docker for S3 tests; MinIO images can't be pulled
+- [Dev box is arm64](dev-box-arm64.md) — install linux-arm64 Go; amd64 binaries crash under emulation
